@@ -4,6 +4,21 @@ Poker-Solver mit Hand-History-Import. Rechnet jede eigene Entscheidung aus No-Li
 
 Nur zum Nacharbeiten nach dem Spiel. Während des Spielens verbieten GGPoker und andere Anbieter solche Hilfen.
 
+## Installation unter Windows
+
+1. [Python](https://www.python.org/downloads/) ab 3.12 installieren.
+2. [MSYS2](https://www.msys2.org) installieren, den vorgeschlagenen Ordner `C:\msys64` lassen. Es liefert den C++-Compiler.
+3. Windows-Taste drücken, `ucrt64` eintippen und "MSYS2 UCRT64" öffnen. Dort eingeben und mit Enter bestätigen:
+   ```
+   pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libgomp
+   ```
+4. [Leak Finder als ZIP laden](https://github.com/kili07/leak-finder/archive/refs/heads/main.zip) und entpacken.
+5. Im entpackten Ordner doppelt auf `start.py` klicken. Der erste Start dauert etwa eine Minute.
+
+Öffnet der Doppelklick nur einen Editor: im Ordner in die Adresszeile klicken, `cmd` eingeben, dann `py start.py`.
+
+Linux und macOS: siehe [Bauen](#bauen).
+
 ## Start
 
 ```
@@ -21,14 +36,14 @@ Beenden mit dem Knopf oben rechts oder mit Strg+C im Terminal. Das Fenster zu sc
 
 ## Bauen
 
-Der Rechenkern ist in C++ geschrieben und wird beim ersten Start gebaut. Das dauert unter einer Minute. Nötig sind Python ab 3.12 und ein C++-Compiler mit OpenMP:
+Der Rechenkern ist in C++ geschrieben und wird beim ersten Start gebaut. Das dauert unter einer Minute. Nötig sind [Python](https://www.python.org/downloads/) ab 3.12 und ein C++-Compiler mit OpenMP:
 
 | System | Einmal installieren |
 |---|---|
 | Linux (Debian, Ubuntu, Mint) | `sudo apt install g++` |
 | Linux (Fedora) | `sudo dnf install gcc-c++` |
-| macOS | `xcode-select --install`, danach mit Homebrew `brew install libomp` |
-| Windows | [MSYS2](https://www.msys2.org) in den vorgeschlagenen Ordner, dann im Fenster "MSYS2 UCRT64": `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libgomp` |
+| macOS | `xcode-select --install`, danach mit [Homebrew](https://brew.sh) `brew install libomp` |
+| Windows | siehe [Installation unter Windows](#installation-unter-windows) |
 
 Ein anderer Compiler lässt sich über die Variable `CXX` wählen. Von Hand bauen: `python3 -m app.engine`, unter Windows `py -m app.engine`.
 
