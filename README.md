@@ -121,3 +121,7 @@ Jede Straße hat eine Farbe des Vierfarbdecks: Preflop Pik schwarz, Flop Herz ro
 ## Sprachen
 
 Der Code ist deutsch. `static/i18n.js` übersetzt jeden Text beim Anzeigen mit einem Wörterbuch: `static/en.js`, `es.js`, `it.js`, `ru.js`. Neue Texte brauchen dort je eine Zeile `Deutsch => Übersetzung`. Fehlt sie, erscheint Englisch, sonst Deutsch. Die Wahl liegt im Browser.
+
+## Lizenz
+
+MIT, siehe `LICENSE`. Die Schrift Bricolage Grotesque steht unter der SIL Open Font License, siehe `static/fonts/OFL-Bricolage.txt`.
