@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leak Finder</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="#/">Leak Finder</a>
+  <nav aria-label="Bereiche">
+    <a href="#/">Übersicht</a>
+    <a href="#/leaks">Leaks</a>
+    <a href="#/ueben">Üben</a>
+    <a href="#/haende">Hände</a>
+    <a href="#/ranges">Ranges</a>
+    <a href="#/statistiken">Statistiken</a>
+    <a href="#/mehr">Einstellungen</a>
+  </nav>
+  <button type="button" id="import">Hände importieren</button>
+  <button type="button" class="plain" id="quit">Beenden</button>
+</header>
+<div id="queue" role="status" hidden></div>
+<main id="main" tabindex="-1"></main>
+<div id="toast" role="alert" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

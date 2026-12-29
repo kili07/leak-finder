@@ -1,0 +1,41 @@
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Compiler so einrichten, wie es die README beschreibt
+      - name: OpenMP (macOS)
+        if: runner.os == 'macOS'
+        run: brew install libomp
+      - name: MSYS2-Compiler (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Andere Compiler des Runners ausblenden: Das Programm soll MSYS2 selbst finden
+          $rest = $env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path "$_\g++.exe") -and -not (Test-Path "$_\clang++.exe") }
+          "PATH=$($rest -join ';')" >> $env:GITHUB_ENV
+      - name: Rechenkern bauen
+        run: python -m app.engine
+      - name: Rechenkern prüfen
+        run: python -m app.engine test
+      - name: App-Tests
+        run: python -m unittest discover -v tests

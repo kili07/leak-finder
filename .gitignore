@@ -1,0 +1,9 @@
+data/
+.run/
+__pycache__/
+engine/solver*
+engine/tests
+*.o
+*.exe
+engine/bau-*/
+Start.desktop

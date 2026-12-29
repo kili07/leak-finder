@@ -1,0 +1,2 @@
+# Die Tabellen gehen als Prüfsumme in den Ergebnisspeicher ein, Zeilenenden dürfen sich nie ändern
+tables/* -text
