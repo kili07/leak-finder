@@ -107,6 +107,8 @@ def compile_(parts: dict[str, list[str]], out: Path, v3: bool = False) -> None:
                 if not (err := run(*objs, *static, *stack, *omp_l, "-o", f"{tmp}/fertig{EXE}")):
                     break
             else:
+                if WIN and "libgomp" in err:      # MSYS2 liefert OpenMP seit GCC 16 als eigenes Paket
+                    raise EngineError('OpenMP fehlt. Im Fenster "MSYS2 UCRT64" ausführen: pacman -S mingw-w64-ucrt-x86_64-libgomp')
                 raise EngineError(f"Der Rechenkern ließ sich nicht binden:\n{err[-1500:]}")
             os.replace(Path(t, f"fertig{EXE}"), out)
     except OSError as e:

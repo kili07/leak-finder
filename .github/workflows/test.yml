@@ -2,6 +2,7 @@ name: Tests
 
 on:
   push:
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 permissions:
@@ -28,14 +29,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc
+          C:\msys64\usr\bin\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libgomp
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           # Andere Compiler des Runners ausblenden: Das Programm soll MSYS2 selbst finden
           $rest = $env:PATH -split ';' | Where-Object { $_ -and -not (Test-Path "$_\g++.exe") -and -not (Test-Path "$_\clang++.exe") }
           "PATH=$($rest -join ';')" >> $env:GITHUB_ENV
       - name: Rechenkern bauen
+        id: bau
         run: python -m app.engine
       - name: Rechenkern prüfen
         run: python -m app.engine test
       - name: App-Tests
+        if: ${{ !cancelled() && steps.bau.outcome == 'success' }}
         run: python -m unittest discover -v tests

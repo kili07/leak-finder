@@ -28,7 +28,7 @@ Der Rechenkern ist in C++ geschrieben und wird beim ersten Start gebaut. Das dau
 | Linux (Debian, Ubuntu, Mint) | `sudo apt install g++` |
 | Linux (Fedora) | `sudo dnf install gcc-c++` |
 | macOS | `xcode-select --install`, danach mit Homebrew `brew install libomp` |
-| Windows | [MSYS2](https://www.msys2.org) in den vorgeschlagenen Ordner, dann im Fenster "MSYS2 UCRT64": `pacman -S mingw-w64-ucrt-x86_64-gcc` |
+| Windows | [MSYS2](https://www.msys2.org) in den vorgeschlagenen Ordner, dann im Fenster "MSYS2 UCRT64": `pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-libgomp` |
 
 Ein anderer Compiler lässt sich über die Variable `CXX` wählen. Von Hand bauen: `python3 -m app.engine`, unter Windows `py -m app.engine`.
 
