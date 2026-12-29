@@ -34,8 +34,8 @@ class Worker(threading.Thread):
             if self.cut or self.db.settings()["paused"]:
                 self.idle()
                 continue
-            # Hände ohne Flop zuerst: gehen schnell und füllen die Übersicht
-            r = self.db.q("select id,data from hands where status=0 order by sawflop, ts desc limit 1")
+            # Zufällig: So steht jeder Zwischenstand für alle Hände, auch wenn erst ein Teil berechnet ist
+            r = self.db.q("select id,data from hands where id=(select id from hands where status=0 order by random() limit 1)")
             if not r:
                 self.idle()
                 continue
