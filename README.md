@@ -32,7 +32,7 @@ Der Rechenkern ist in C++ geschrieben und wird beim ersten Start gebaut. Das dau
 
 Ein anderer Compiler lässt sich über die Variable `CXX` wählen. Von Hand bauen: `python3 -m app.engine`, unter Windows `py -m app.engine`.
 
-GitHub Actions baut und testet Leak Finder unter Linux und Windows. Unter macOS lässt sich der Rechenkern bauen, die App-Tests liefen dort noch nicht.
+GitHub Actions baut und testet Leak Finder unter Linux, Windows und macOS (Apple-Prozessor).
 
 ## Wo die Daten liegen
 
