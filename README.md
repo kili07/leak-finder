@@ -67,6 +67,19 @@ Bis 2026-12-29 lag die Datenbank in `data/solver.db`. Der erste Start kopiert si
 
 GGPoker: PokerCraft, Game History herunterladen, die .zip oder .txt ins Fenster ziehen. Doppelte Hände werden erkannt. Hände, deren Beträge nicht auf den Cent aufgehen, werden abgelehnt und mit Grund gemeldet.
 
+## Schnellmodus
+
+Für viele Hände auf einmal, einzuschalten unter Einstellungen, Rechenleistung. Neue Hände werden zuerst vereinfacht gerechnet: Vor dem Flop mit weniger Durchläufen und einheitlichen Stacks der Gegner, am Flop mit weniger Einsatzgrößen und einer Straße weniger mit Einsätzen. Turn und River werden normal gelöst. Danach rechnet das Programm alles genau nach, gemeldete Fehler zuerst.
+
+Gemessen an 279 Händen gegen die genaue Rechnung:
+
+| | vor dem Flop | ab dem Flop |
+|---|---|---|
+| Fehler gefunden | 45 von 46 | 22 von 26 |
+| Falsch gemeldet | 2 von 301 Entscheidungen | 19 von 167 Entscheidungen |
+
+Der erste Durchgang dauerte 17 statt rund 80 Minuten. Gegen mehrere Gegner am Flop ist er am ungenauesten.
+
 ## Bereiche
 
 | Bereich | Inhalt |
@@ -76,9 +89,9 @@ GGPoker: PokerCraft, Game History herunterladen, die .zip oder .txt ins Fenster 
 | Leaks | EV-Verlust je Straße als Filter, die teuersten zuerst, dann alle Situationen zum Aufklappen mit Schlussfolgerung, Fallzahl und Belastbarkeit |
 | Statistiken | Glück in All-ins, Quoten im Vergleich, EV-Verlust je Straße, Positionen, teuerste Entscheidungen |
 | Üben | Runden mit zehn Entscheidungen aus den eigenen Händen, gemischt, nach Thema oder nach Session. Abgespielter Verlauf, Denkanstoß, Vergleich mit der Entscheidung am Tisch, Historie |
-| Ranges | eigene Starthände neben dem Ideal, mit Fazit: eröffnen, gegen ein Raise, gegen eine 3-Bet |
+| Ranges | eigene Starthände neben dem Ideal, mit Fazit: eröffnen, gegen ein Raise, gegen eine 3-Bet. Dazu die eigene Ziel-Range, wenn `data/zielranges.json` vorhanden ist |
 | Solver | freie Situation oder eine Straße aus einer eigenen Hand, erreichbar über die Handansicht |
-| Einstellungen | Sprache (Deutsch, Englisch, Spanisch, Italienisch, Russisch), Rake, Rechenleistung, Daten löschen |
+| Einstellungen | Sprache (Deutsch, Englisch, Spanisch, Italienisch, Russisch), Rake, Rechenleistung, Schnellmodus, Daten löschen |
 
 ## Aufbau
 

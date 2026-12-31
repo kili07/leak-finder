@@ -34,17 +34,25 @@ class Worker(threading.Thread):
             if self.cut or self.db.settings()["paused"]:
                 self.idle()
                 continue
-            # Zufällig: So steht jeder Zwischenstand für alle Hände, auch wenn erst ein Teil berechnet ist
-            r = self.db.q("select id,data from hands where id=(select id from hands where status=0 order by random() limit 1)")
+            r = self.next()
             if not r:
                 self.idle()
                 continue
             with self.hold:
                 if self.cut:
                     continue
-                self.one(r[0]["id"], unpack(r[0]["data"]))
+                self.one(r[0]["id"], unpack(r[0]["data"]), bool(r[0]["draft"]))
         if self.engine:
             self.engine.close()
+
+    def next(self) -> list:
+        """Erst alle offenen Hände, zufällig: So steht jeder Zwischenstand für alle Hände, auch wenn erst ein Teil berechnet ist.
+
+        Danach die vorläufigen Ergebnisse des Schnellmodus, gemeldete Fehler zuerst. So verschwinden falsche Alarme früh.
+        """
+        one = "select id,data,draft from hands where id=(select id from hands where {} limit 1)"
+        return (self.db.q(one.format("status=0 order by random()"))
+                or self.db.q(one.format("draft=1 order by coalesce(worst,0)>1 desc, random()")))
 
     def idle(self) -> None:
         self.now = {}
@@ -54,12 +62,15 @@ class Worker(threading.Thread):
         self.wake.wait(1 if self.cut else 5)
         self.wake.clear()
 
-    def one(self, hid: str, h: dict) -> None:
+    def one(self, hid: str, h: dict, again: bool = False) -> None:
+        """again: Hand mit vorläufigem Ergebnis genau nachrechnen."""
         self.engine = self.engine or self.new_engine()
         t = time.time()
         self.now = {"id": hid, "step": "Preflop", "since": t}
         decs, note, ev, status = [], None, None, DONE
         sv = A.Solver(self.engine, self.db)
+        sv.fast = not again and self.db.settings()["fast"]
+        broken = False
         try:
             rake = A.rake_for(h, self.db.settings())
             c = A.allin_ev(h, self.engine)
@@ -77,17 +88,20 @@ class Worker(threading.Thread):
                     log.warning("Hand %s: Rechenkern beendet, neuer Versuch", hid)
                     return               # Hand bleibt offen
             log.warning("Hand %s: %s", hid, e)
-            note = str(e)
+            note, broken = str(e), True
             status = DONE if decs else FAILED
         except Exception as e:  # eine Hand darf die Warteschlange nicht anhalten
             log.exception("Hand %s", hid)
-            note, status = f"{type(e).__name__}: {e}", FAILED
+            note, status, broken = f"{type(e).__name__}: {e}", FAILED, True
         if self.cut or self.stop_:
+            return
+        if again and broken:             # das vorläufige Ergebnis ist besser als keines
+            self.db.x("update hands set draft=0, note=? where id=?", f"Nur im Schnellmodus berechnet. {note}", hid)
             return
         decs = [d for d in decs if len(d["detail"]["actions"]) > 1]
         for d in decs:
             A.grade(d)
-        self.db.save_result(hid, decs, note, ev, status, sv.ver)
+        self.db.save_result(hid, decs, note, ev, status, sv.ver, sv.rough)
         self.times = (self.times + [time.time() - t])[-200:]
 
     def preempt(self) -> None:

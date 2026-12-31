@@ -21,7 +21,7 @@ from .cards import card, parse_range, percent
 from .db import DB, unpack, CLOSE, OK, act_key, close_kinds, judge
 from .engine import Engine, EngineError
 from .parser import MAX_BYTES, HandError, parse_text, read_files
-from .paths import STATIC, TABLES
+from .paths import PLAN, STATIC, TABLES
 from .worker import Worker
 
 for typ, end in (("text/javascript", ".js"), ("text/css", ".css"), ("image/svg+xml", ".svg"), ("font/woff2", ".woff2")):
@@ -192,10 +192,11 @@ class App:
     def state(self, q):
         c = {r["status"]: r["n"] for r in self.db.q("select status,count(*) n from hands group by status")}
         left_post = self.db.q("select count(*) n from hands where status=0 and sawflop=1")[0]["n"]
+        rough = self.db.q("select count(*) n from hands where draft=1")[0]["n"]
         now = dict(self.worker.now)
         if now:
             now["sek"] = int(time.time() - now.pop("since"))
-        return {"offen": c.get(0, 0), "offenFlop": left_post, "fertig": c.get(2, 0), "fehler": c.get(-1, 0), "jetzt": now,
+        return {"offen": c.get(0, 0), "offenFlop": left_post, "vorlaeufig": rough, "fertig": c.get(2, 0), "fehler": c.get(-1, 0), "jetzt": now,
                 "pause": self.db.settings()["paused"], "kalibriert": (TABLES / "realization.txt").exists()}
 
     def overview(self, q):
@@ -277,6 +278,10 @@ class App:
         if q.get("sit") not in ("open", "raise", "3bet"):
             raise Bad("Unbekannte Situation.")
         return stats.mine(self.db, q["sit"], q.get("pos", ""), q.get("vs", ""))
+
+    def plan(self, q):
+        """Ziel-Ranges, nach denen gespielt werden soll. Fehlt die Datei, zeigt die Oberfläche nichts davon."""
+        return {"charts": json.loads(PLAN.read_text(encoding="utf-8")) if PLAN.is_file() else []}
 
     # ---- Üben
     def train(self, q):
@@ -432,6 +437,8 @@ class App:
                 self.db.set("rake", rk)
             if "threads" in q:
                 self.db.set("threads", max(0, min(64, int(q["threads"]))))
+            if "fast" in q:
+                self.db.set("fast", bool(q["fast"]))
             if "paused" in q:
                 self.db.set("paused", bool(q["paused"]))
                 if q["paused"]:
@@ -439,7 +446,7 @@ class App:
                 self.worker.wake.set()
             return self.db.settings()
         if path == "/api/resolve":
-            sql = "update hands set status=0" + (" where id=?" if q.get("id") else "")
+            sql = "update hands set status=0, draft=0" + (" where id=?" if q.get("id") else "")
             n = self._interrupt(lambda: self.db.x(sql, *([q["id"]] if q.get("id") else [])))
             self.worker.wake.set()
             return {"n": n}
@@ -516,7 +523,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._waiting(u.path)
         q = dict(urllib.parse.parse_qsl(u.query))
         api = {"/api/state": "state", "/api/overview": "overview", "/api/hands": "hands", "/api/hand": "hand", "/api/start": "start",
-               "/api/chart": "chart", "/api/mine": "mine", "/api/series": "series", "/api/train": "train", "/api/round": "round", "/api/lobby": "lobby", "/api/practice": "practice", "/api/settings": "settings", "/api/study": "study_state"}
+               "/api/chart": "chart", "/api/mine": "mine", "/api/plan": "plan", "/api/series": "series", "/api/train": "train", "/api/round": "round", "/api/lobby": "lobby", "/api/practice": "practice", "/api/settings": "settings", "/api/study": "study_state"}
         if u.path in api:
             return self._run(lambda: getattr(self.app, api[u.path])(q))
         p = "index.html" if u.path == "/" else urllib.parse.unquote(u.path).lstrip("/")

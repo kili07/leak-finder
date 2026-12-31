@@ -17,6 +17,7 @@ ROOT = Path(sys._MEIPASS) if PACKED else Path(__file__).resolve().parent.parent
 STATIC = ROOT / "static"
 TABLES = ROOT / "tables"      # Equity und Realisierung, für alle Nutzer gleich
 ENGINE = ROOT / "engine"      # Ordner mit dem gebauten Rechenkern
+PLAN = ROOT / "data" / "zielranges.json"      # eigene Ziel-Ranges, privat und freiwillig
 OLD_DB = None if PACKED else ROOT / "data" / "solver.db"      # Ablage bis 2026-12-29
 
 

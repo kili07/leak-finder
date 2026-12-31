@@ -36,7 +36,7 @@ create table if not exists practice(
 create index if not exists practice_dec on practice(hand, idx);
 create table if not exists opp(site text, name text, hand text, vpip integer, pfr integer, primary key(site, name, hand));
 """
-DEFAULTS = {"rake": {"pct": 5, "cap": 0, "feeAt": 30, "fee": 1}, "threads": 0, "paused": False}
+DEFAULTS = {"rake": {"pct": 5, "cap": 0, "feeAt": 30, "fee": 1}, "threads": 0, "paused": False, "fast": False}
 
 
 def pack(x) -> bytes:
@@ -226,6 +226,9 @@ class DB:
             self.c.execute("alter table hands add column made integer")
             for r in self.c.execute("select id,data from hands").fetchall():
                 self.c.execute("update hands set made=? where id=?", (made_hand(unpack(r["data"])), r["id"]))
+        if "draft" not in [r[1] for r in self.c.execute("pragma table_info(hands)")]:
+            # 1: Ergebnis aus dem Schnellmodus, die genaue Rechnung steht noch aus
+            self.c.execute("alter table hands add column draft integer not null default 0")
         if not self.c.execute("select 1 from opp limit 1").fetchone():
             for r in self.c.execute("select data from hands").fetchall():
                 self.c.executemany("insert or ignore into opp values(?,?,?,?,?)", opp_rows(unpack(r["data"])))
@@ -300,7 +303,7 @@ class DB:
                     best, loss, ok = judge(decs[r["idx"]], i)
                     self.c.execute("update practice set best=?, loss=?, ok=? where id=?", (act_key(best), loss, ok, r["id"]))
 
-    def save_result(self, hid: str, decs: list[dict], note: str | None, evnet: float | None, status: int, ver: str) -> None:
+    def save_result(self, hid: str, decs: list[dict], note: str | None, evnet: float | None, status: int, ver: str, draft: bool = False) -> None:
         with self.lock, self.c:
             self.c.execute("delete from decisions where hand=?", (hid,))
             for i, d in enumerate(decs):
@@ -312,5 +315,5 @@ class DB:
                     d["loss"], d["freq"], d["grade"], b["t"], b["to"], g["f"], g["xc"], g["b"],
                     int(d["detail"].get("meta", {}).get("players", 2) > 2), pack(d)))
             self._rejudge(hid, decs)
-            self.c.execute("update hands set status=?, note=?, loss=?, worst=?, ndec=?, evnet=coalesce(?,net), solved=? where id=?", (
-                status, note, sum(d["loss"] for d in decs), max((d["grade"] for d in decs), default=None), len(decs), evnet, ver, hid))
+            self.c.execute("update hands set status=?, note=?, loss=?, worst=?, ndec=?, evnet=coalesce(?,net), solved=?, draft=? where id=?", (
+                status, note, sum(d["loss"] for d in decs), max((d["grade"] for d in decs), default=None), len(decs), evnet, ver, int(draft), hid))

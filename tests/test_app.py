@@ -18,7 +18,7 @@ os.environ["LEAKFINDER_DATA_DIR"] = TMP.name      # nie die echten Daten anfasse
 from app import analyze as A  # noqa: E402
 from app import server, stats  # noqa: E402
 from app.cards import card, combo, parse_range, percent  # noqa: E402
-from app.db import DB, fees_back  # noqa: E402
+from app.db import DB, fees_back, unpack  # noqa: E402
 from app.engine import Engine  # noqa: E402
 from app.parser import parse_text  # noqa: E402
 
@@ -388,6 +388,48 @@ class Server(unittest.TestCase):
         self.assertEqual(self.call("/api/round?kind=day&id=1999-01-01")[0], 400)
         self.assertEqual(self.call("/api/round?kind=topic&id=x")[0], 400)
         self.assertEqual(self.call("/api/train/answer", json.dumps(dict(hand=R[0]["hand"], idx=R[0]["idx"], action=99)))[0], 400)
+
+    def test_plan(self):
+        """Ziel-Ranges: ohne Datei leer, sonst unverändert aus der Datei."""
+        p, old = Path(TMP.name) / "zielranges.json", server.PLAN
+        try:
+            server.PLAN = p
+            self.assertEqual(self.call("/api/plan"), (200, {"charts": []}))
+            C = [{"sit": "open", "me": "CO", "cells": " ".join(["r"] * 169)}]
+            p.write_text(json.dumps(C), encoding="utf-8")
+            self.assertEqual(self.call("/api/plan")[1]["charts"], C)
+        finally:
+            server.PLAN = old
+
+    def test_fast_then_exact(self):
+        """Schnellmodus: erst ein vorläufiges Ergebnis, dann die genaue Rechnung. Scheitert sie, bleibt das vorläufige."""
+        from app.worker import Worker
+        db = DB(os.path.join(TMP.name, "schnell.db"))
+        w = Worker(db)
+        try:
+            db.set("fast", True)
+            for text in (HU, AA):
+                h, raw = parse_text(text)[0][0]
+                db.add_hand(h, raw)
+            get = lambda c: {r["id"][-1]: r[c] for r in db.q(f"select id,{c} from hands")}
+            step = lambda: (lambda r: w.one(r["id"], unpack(r["data"]), bool(r["draft"])))(w.next()[0])
+            step()
+            step()
+            self.assertEqual((get("status"), get("draft")), ({"1": 2, "2": 2}, {"1": 1, "2": 1}))
+            self.assertEqual(db.q("select count(*) n from decisions")[0]["n"], 6)
+            db.x("update hands set draft=0 where id like '%2'")
+            orig, A.walk_postflop = A.walk_postflop, lambda *a: (_ for _ in ()).throw(A.EngineError("Test"))
+            try:
+                step()
+            finally:
+                A.walk_postflop = orig
+            self.assertEqual((get("draft")["1"], db.q("select count(*) n from decisions")[0]["n"]), (0, 6))
+            db.x("update hands set draft=1 where id like '%1'")
+            step()
+            self.assertEqual((get("status")["1"], get("draft")["1"], w.next()), (2, 0, []))
+        finally:
+            w.engine and w.engine.close()
+            db.close()
 
     def test_study(self):
         q = dict(board=["Ks", "8h", "3d", "7c", "2d"], pot=10, stacks=[20, 20], pos=["BB", "BTN"], ranges=["22+, A2s+", "22+, ATo+"],

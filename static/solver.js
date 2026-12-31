@@ -10,9 +10,9 @@ const seats = n => n === 2 ? ['BTN', 'BB'] : ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'B
 const node = path => { const u = `/api/chart?n=${PF.n}&stack=${PF.stack}&path=${path.join(',')}`; return PF.cache[u] ??= api(u).catch(e => { delete PF.cache[u]; throw e; }); };
 // Knoten der gewaehlten Situation: alle Unbeteiligten folden
 async function spot(sit, me, opp) {
-  const p = [], fold = k => { for (let i = 0; i < k; i++) p.push(0); }, raise = async () => { const r = await node(p), i = r.actions.findIndex(a => a.t === 'b'); if (i < 0) throw new Error('Diese Situation kommt mit diesem Stack nicht vor.'); p.push(i); };
+  let size = 0; const p = [], fold = k => { for (let i = 0; i < k; i++) p.push(0); }, raise = async () => { const r = await node(p), i = r.actions.findIndex(a => a.t === 'b'); if (i < 0) throw new Error('Diese Situation kommt mit diesem Stack nicht vor.'); size = r.actions[i].to; p.push(i); };
   if (sit === 'open') fold(me); else if (sit === 'raise') { fold(opp); await raise(); fold(me - opp - 1); } else { fold(me); await raise(); fold(opp - me - 1); await raise(); fold(PF.n - 1 - opp); }
-  const r = await node(p); if (r.player !== me) throw new Error('Diese Situation kommt mit diesem Stack nicht vor.'); return r;
+  const r = await node(p); if (r.player !== me) throw new Error('Diese Situation kommt mit diesem Stack nicht vor.'); return { ...r, size };
 }
 const CLASS = Object.fromEntries(Array.from({ length: 169 }, (_, k) => [className(k), k]));
 const classOfCards = t => { const [a, b] = t.split(' ').sort((x, y) => DESC.indexOf(x[0]) - DESC.indexOf(y[0])); return CLASS[a[0] + b[0] + (a[0] === b[0] ? '' : a[1] === b[1] ? 's' : 'o')]; };
@@ -23,6 +23,23 @@ function mineCells(M) {
   for (const x of M.rows) { const k = classOfCards(x.cards), i = 'fcb'.indexOf(x.action); if (c[k].none) c[k] = { w: 1, s: [0, 0, 0], list: [] }; c[k].s[i]++; c[k].list.push(x); if (x.loss >= .05) c[k].miss = true; }
   for (const k of c) if (!k.none) { const n = k.list.length; k.tip = k.list.map(x => did(x.action, PF.sit)).join(', '); k.s = k.s.map(v => v / n); } return c;
 }
+// Ziel-Ranges aus data/zielranges.json: je Hand ein Buchstabe, zwei heissen halb und halb.
+// f Fold, e Raise als Erweiterung, r Raise, dann Fold, k Raise, dann Call, p Raise, dann All-in, c Call, d Call nur gegen kleine Raises
+let plans; const planList = () => plans ??= api('/api/plan').then(x => x.charts).catch(e => { plans = null; throw e; });
+const PLAN_ACT = { open: ['fer', ['Fold', 'Erweiterung', 'Raise']], raise: ['fcrkp', ['Fold', 'Call', '3-Bet, dann Fold', '3-Bet, dann Call', '3-Bet, dann All-in']], '3bet': ['fcrk', ['Fold', 'Call', '4-Bet, dann Fold', '4-Bet, dann Call']] };
+const near = (L, x) => L.reduce((b, v) => Math.abs(v - x) < Math.abs(b - x) ? v : b);
+// Passende Tabelle. Bei Gegnern zaehlt, wie oft sie erhoehen: want von Hand, sonst die naechste Zahl zum Solver
+function planOf(all, r, want) {
+  const { sit, me, opp } = PF, blind = p => p === 'SB' || p === 'BB', open = all.find(c => c.sit === 'open' && c.me === me)?.cells.split(' '); let L = all.filter(c => c.sit === sit);
+  if (sit === 'open') L = L.filter(c => c.me === me);
+  else if (sit === 'raise') { L = L.filter(c => me === 'BB' ? c.me === 'BB' && (c.vs === 'SB') === (opp === 'SB') : !c.me); }
+  else { const ip = blind(opp) && !blind(me); L = L.filter(c => c.ip === ip); if (ip && L.length) { const s = near(L.map(c => c.size), r.size); L = L.filter(c => c.size === s); } }
+  if (!L.length) return null;
+  const freq = r.reach[r.names.indexOf(opp)]?.reduce((s, w, k) => s + w * classCombos(k), 0) / 13.26, pcts = L.map(c => c.pct), c = sit === 'open' ? L[0] : L.find(c => c.pct === (pcts.includes(want) ? want : near(pcts, freq)));
+  const [keys, names] = PLAN_ACT[sit], cells = c.cells.split(' ').map((t, k) => { const s = [...keys].map(() => 0); for (const x of t) s[keys.indexOf(x !== 'd' ? x : r.size <= 2.75 ? 'c' : 'f')] += 1 / t.length; return { w: sit !== '3bet' || t !== 'f' || !open || open[k] !== 'f' ? 1 : 0, s }; });
+  const w = cells.map(x => x.w), fr = names.map((_, i) => share(cells.map(x => x.s[i]), w)), used = names.map((_, i) => i).filter(i => fr[i] > 0);
+  return { cells: cells.map(x => ({ ...x, s: used.map(i => x.s[i]) })), acts: used.map(i => ({ t: 'fc'.includes(keys[i]) ? keys[i] : 'b' })), names: used.map(i => names[i]), fr: used.map(i => fr[i]), play: 1 - fr[0], pct: c.pct, pcts, size: c.size };
+}
 function verdictOf(M) {
   if (!M.n) return el('div.fazit', null, el('h3', null, 'Dein Vergleich'), el('p', null, 'In dieser Situation warst du noch nie. Sobald du Hände dazu importierst, steht hier dein Vergleich.'));
   const bad = M.rows.filter(x => x.loss >= .05).sort((a, b) => b.loss - a.loss), of = f => bad.filter(f), item = x => el('a', { href: `#/hand/${x.hand}/${x.idx}` }, className(classOfCards(x.cards)));
@@ -32,26 +49,33 @@ function verdictOf(M) {
     groups.map(([t, L]) => el('p', null, el('b', null, t + ': '), L.slice(0, 6).map((x, i) => [i ? ', ' : '', item(x), ` (${did(x.action, PF.sit)}${x.action !== 'f' && x.gf < .5 ? x.best === x.action ? ', andere Größe' : ' statt ' + should(x.best, PF.sit) : ''})`]), L.length > 6 ? ` und ${L.length - 6} weitere` : '')), !groups.length && el('p', null, 'Keine deiner Hände weicht deutlich vom Ideal ab.'));
 }
 export async function rangesView(main) {
-  const top = el('div'), out = el('div', { 'aria-live': 'polite' }); let turn = 0, pick = null;
+  const top = el('div'), out = el('div', { 'aria-live': 'polite' }); let turn = 0, pick = null, foePct = null;
   const draw = async () => {
     const N = seats(PF.n), last = N.length - 1, mine = N.filter((_, i) => PF.sit === 'raise' ? i > 0 : i < last); if (!mine.includes(PF.me)) PF.me = PF.sit === 'raise' ? N[last] : mine[Math.max(0, mine.length - 2)];
     const me = N.indexOf(PF.me), foes = PF.sit === 'open' ? [] : N.filter((_, i) => PF.sit === 'raise' ? i < me : i > me); if (foes.length && !foes.includes(PF.opp)) PF.opp = PF.sit === 'raise' ? foes[foes.length - 1] : foes[0];
-    const set = (k, v) => () => { PF[k] = v; pick = null; draw(); }, row = (t, list, k) => el('div.pickrow', null, el('span', null, t), el('div', null, list.map(x => el('button', { type: 'button', 'aria-pressed': PF[k] === x, onclick: set(k, x) }, x))));
+    const set = (k, v) => () => { PF[k] = v; pick = foePct = null; draw(); }, row = (t, list, k) => el('div.pickrow', null, el('span', null, t), el('div', null, list.map(x => el('button', { type: 'button', 'aria-pressed': PF[k] === x, onclick: set(k, x) }, x))));
     const sel = (k, o, unit) => el('select', { onchange: e => set(k, +e.target.value)() }, o.map(v => el('option', { value: v, selected: PF[k] === v }, v + unit)));
     put(top, el('div.sits', null, SIT.map(([k, t, sub]) => el('button', { type: 'button', 'aria-pressed': PF.sit === k, onclick: set('sit', k) }, t, el('small', null, sub)))),
       el('div.picks', null, row('Du sitzt auf', mine, 'me'), foes.length > 0 && row(PF.sit === 'raise' ? 'Raise kommt von' : '3-Bet kommt von', foes, 'opp'), el('div.pickrow.tbl', null, el('span', null, 'Tisch'), el('div', null, el('label', null, sel('n', [6, 5, 4, 3, 2], ' Spieler')), el('label', null, sel('stack', [10, 15, 20, 30, 40, 50, 65, 80, 100, 125, 150, 200], ' bb'))))));
-    const t = ++turn, late = setTimeout(() => { if (t === turn) put(out, el('p.muted', null, 'Diese Ranges werden zum ersten Mal gerechnet. Das dauert einige Sekunden.')); }, 350); let r, M;
-    try { [r, M] = await Promise.all([spot(PF.sit, me, N.indexOf(PF.opp)), api('/api/mine?' + new URLSearchParams({ sit: PF.sit, pos: PF.me, vs: PF.opp }))]); } catch (e) { clearTimeout(late); if (t === turn) put(out, el('p.note', null, e.message)); return; } clearTimeout(late); if (t !== turn) return;
+    const t = ++turn, late = setTimeout(() => { if (t === turn) put(out, el('p.muted', null, 'Diese Ranges werden zum ersten Mal gerechnet. Das dauert einige Sekunden.')); }, 350); let r, M, all;
+    try { [r, M, all] = await Promise.all([spot(PF.sit, me, N.indexOf(PF.opp)), api('/api/mine?' + new URLSearchParams({ sit: PF.sit, pos: PF.me, vs: PF.opp })), planList()]); } catch (e) { clearTimeout(late); if (t === turn) put(out, el('p.note', null, e.message)); return; } clearTimeout(late); if (t !== turn) return;
     const w = r.reach[r.player], names = r.actions.map(a => a.t === 'b' && PF.sit === 'raise' && lab(a) !== 'All-in' ? '3-Bet auf ' + num(a.to) : a.t === 'b' && PF.sit === '3bet' && lab(a) !== 'All-in' ? '4-Bet auf ' + num(a.to) : lab(a)), fr = r.strat.map(s => share(s, w)), F = r.actions.findIndex(a => a.t === 'f'), play = 1 - (F < 0 ? 0 : fr[F]);
     const head = PF.sit === 'open' ? `Ideal auf ${PF.me}: ${pct(play)} der Hände spielen` : PF.sit === 'raise' ? `Ideal auf ${PF.me} gegen ein Raise von ${PF.opp}: ${pct(play)} der Hände spielen` : `Ideal auf ${PF.me} gegen die 3-Bet von ${PF.opp}: mit ${pct(play)} der eröffneten Hände weiterspielen`;
-    const cells = w.map((x, k) => ({ w: x, s: r.strat.map(s => s[k]), e: r.ev.map(s => s[k]) })), box = el('div'), side = el('div'), own = el('div'), oc = M.n ? mineCells(M) : null, OA = [{ t: 'f' }, { t: 'c' }, { t: 'b' }], ON = ['Fold', PF.sit === 'open' ? 'Limp' : 'Call', 'Raise'];
+    const cells = w.map((x, k) => ({ w: x, s: r.strat.map(s => s[k]), e: r.ev.map(s => s[k]) })), box = el('div'), side = el('div'), own = el('div'), oc = M.n ? mineCells(M) : null, OA = [{ t: 'f' }, { t: 'c' }, { t: 'b' }], ON = ['Fold', PF.sit === 'open' ? 'Limp' : 'Call', 'Raise'], plan = el('div'), hasPlan = all.length > 0 && PF.n > 2;
+    let P = hasPlan ? planOf(all, r, foePct) : null;
+    const planHead = () => PF.sit === 'open' ? `Ziel-Range auf ${PF.me}: ${pct(P.play)} der Hände spielen` : PF.sit === 'raise' ? `Ziel-Range auf ${PF.me} gegen ein Raise von ${PF.opp}: ${pct(P.play)} der Hände spielen` : `Ziel-Range auf ${PF.me} gegen die 3-Bet von ${PF.opp}: mit ${pct(P.play)} der eröffneten Hände weiterspielen`;
+    const foe = x => { foePct = x; P = planOf(all, r, x); show(); plan.querySelector('.pcts [aria-pressed=true]').focus(); };
+    const drawPlan = () => put(plan, el('h2', null, planHead()), legend(P.acts, P.names.map((n, i) => n + ': ' + pct(P.fr[i], 1)), true), grid(P.cells, { acts: P.acts, names: P.names, sel: pick, calm: true, onpick: k => { pick = pick === k ? null : k; show(); }, label: planHead() }),
+      P.pcts.length > 1 && el('div.pcts', { role: 'group', 'aria-label': PF.sit === 'raise' ? 'So oft eröffnet der Gegner' : 'So oft macht der Gegner eine 3-Bet' }, el('span', null, PF.sit === 'raise' ? 'So oft eröffnet der Gegner' : 'So oft macht der Gegner eine 3-Bet'), P.pcts.map(x => el('button', { type: 'button', 'aria-pressed': x === P.pct, onclick: () => foe(x) }, x + '\u00a0%'))),
+      el('p.small.muted', null, PF.sit === 'open' ? 'Aus deiner Tabelle. Erweiterung heißt: kann man zusätzlich eröffnen.' : P.pcts.length > 1 ? 'Aus deiner Tabelle. Vorausgewählt ist die Zahl, die am nächsten am Solver liegt.' : `Aus deiner Tabelle, für Gegner, die ${P.pct}\u00a0% eröffnen.`));
     const show = () => {
-      put(box, grid(cells, { acts: r.actions, names, sel: pick, calm: true, onpick: k => { pick = pick === k ? null : k; show(); }, label: head })); if (oc) put(own, grid(oc, { acts: OA, names: ON, sel: pick, calm: true, onpick: k => { pick = pick === k ? null : k; show(); }, label: 'So hast du gespielt' }));
+      put(box, grid(cells, { acts: r.actions, names, sel: pick, calm: true, onpick: k => { pick = pick === k ? null : k; show(); }, label: head })); if (oc) put(own, grid(oc, { acts: OA, names: ON, sel: pick, calm: true, onpick: k => { pick = pick === k ? null : k; show(); }, label: 'So hast du gespielt' })); if (P) drawPlan();
       const c = pick != null && cells[pick];
       put(side, c ? el('div', null, el('h3', null, className(pick)), c.w < .001 ? el('p', null, 'Diese Hand hast du hier nicht, weil du sie vorher nicht eröffnest.') : el('table', null, el('thead', null, el('tr', null, el('th', null, 'Aktion'), el('th.r', null, 'So oft'), el('th.r', null, 'EV in bb'))), el('tbody', null, names.map((x, i) => el('tr', null, el('td', null, x), el('td.r', null, pct(c.s[i])), el('td.r', null, sgn(c.e[i], 2)))))), oc && el('p', null, oc[pick].none ? 'Du hattest diese Hand hier noch nicht.' : ['Du: ', oc[pick].list.map((x, i) => [i ? ', ' : '', el('a', { href: `#/hand/${x.hand}/${x.idx}` }, did(x.action, PF.sit) + (x.loss >= .05 ? `, EV-Verlust ${num(x.loss, 2)} bb` : ''))])])) : el('p', null, el('b', null, 'Tippe auf eine Hand'), ', um zu sehen, wie oft du welche Aktion spielst und was sie bringt.'),
+        c && P && el('p', null, 'Ziel-Range: ', P.cells[pick].w ? P.names.map((n, i) => [n, P.cells[pick].s[i]]).filter(x => x[1] > 0).map(([n, s]) => n + (s < 1 ? ' ' + pct(s) : '')).join(' / ') : 'vorher nicht eröffnet'),
         el('h3', null, 'So liest du die Raster'), el('ul.how', null, el('li', null, 'Farbig heißt spielen, grau heißt folden. Zwei Farben in einem Feld: mal so, mal so.'), PF.sit === '3bet' && el('li', null, 'Leere Felder hast du vorher nicht eröffnet.'), el('li', null, 'Paare liegen auf der Diagonale, von AA bis 22.'), el('li', null, 'Rechts oben sind suited Hände (s), links unten offsuit (o).')));
     };
-    put(out, verdictOf(M), el('div.rangecols', null, oc && el('div', null, el('h2', null, `So hast du gespielt: ${pct(M.hero)}`), legend(OA, ON, true), own, el('p.small.muted', null, 'Weiß: noch nie gehabt. Schwarz umrandet: weicht deutlich vom Ideal ab.')), el('div', null, el('h2', null, head), legend(r.actions, names.map((n, i) => n + ': ' + pct(fr[i], 1)), true), box)), side); show();
+    put(out, verdictOf(M), el('div.rangecols' + (oc && P ? '.three' : ''), null, oc && el('div', null, el('h2', null, `So hast du gespielt: ${pct(M.hero)}`), legend(OA, ON, true), own, el('p.small.muted', null, 'Weiß: noch nie gehabt. Schwarz umrandet: weicht deutlich vom Ideal ab.')), P && plan, el('div', null, el('h2', null, head), legend(r.actions, names.map((n, i) => n + ': ' + pct(fr[i], 1)), true), box)), all.length > 0 && !hasPlan && el('p.small.muted', null, 'Die Ziel-Ranges gelten erst ab drei Spielern.'), side); show();
   };
   const more = el('details', { ontoggle: e => { if (e.target.open) put(free, treeView()); } }, el('summary', null, 'Anderen Ablauf durchklicken, zum Beispiel mit Limps oder 4-Bets')), free = el('div'); more.append(free);
   put(main, el('h1', null, 'Ranges'), el('p', null, 'Welche Starthände du vor dem Flop spielst und welche ideal wären. Wähle eine Situation und deinen Platz.'), top, out, more, el('p.small.muted', null, 'Selbst gerechnet mit deinem Rake. Vor dem Flop ist das eine Näherung, Unterschiede unter etwa 0,1 bb zählen nicht.')); await draw();

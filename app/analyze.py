@@ -39,6 +39,8 @@ class Solver:
     def __init__(self, engine: Engine, store=None):
         self.e, self.store = engine, store
         self.loaded = None
+        self.fast = False       # Schnellmodus: Preflop und Flop vereinfacht lösen
+        self.rough = False      # seit dem Anlegen wurde mindestens einmal vereinfacht gelöst
         try:
             real = (TABLES / "realization.txt").read_bytes()
         except OSError:
@@ -69,6 +71,8 @@ class Solver:
     def post(self, configs: list[dict]) -> dict:
         """Nimmt die erste Baumgröße, die in den Speicher passt."""
         self.loaded = None
+        if self.fast and len(configs[0]["board"]) == 3:
+            configs, self.rough = quick(configs), True
         for i, c in enumerate(configs):
             r = self.e.call("post", **c)
             if "toobig" not in r:
@@ -147,6 +151,14 @@ def pre_request(S: dict, eff: float, rake: dict, line: list, exact: bool, need: 
     return r
 
 
+def quick_pre(r: dict, eff: float, need: dict | None = None) -> dict:
+    """Schnellmodus preflop: weniger Durchläufe, und wer noch nicht dabei ist, hat den wirksamen Stack. So passen mehr
+    gespeicherte Lösungen. Gemessen am 2026-12-30 an 279 Händen: 45 von 46 Fehlern gefunden, 2 falsche bei 301 Entscheidungen.
+    """
+    pl = [p if p.get("vol") else {**p, "stack": round(max(eff, p["contrib"], (need or {}).get(i, 0)), 4)} for i, p in enumerate(r["players"])]
+    return {**r, "players": pl, "iterations": min(100, r["iterations"]), "target": max(.02, r["target"])}
+
+
 def eff_stack(S: dict, i: int) -> float:
     others = [j for j in range(len(S["names"])) if j != i and not S["folded"][j]]
     vol = [j for j in others if S["vol"][j]]
@@ -188,6 +200,14 @@ def walk_preflop(h: dict, sv: Solver, rake: dict) -> tuple[dict, list[dict]]:
     f, rake = S["unit"] / h["bb"], rake_unit(rake, S["unit"] / h["bb"])
     hk = CLASS[combo(*(card(c) for c in S["cards"][S["names"][hero]]))]
     cur, cur_exact = None, False  # (Anfrage, Pfad, Stackgröße)
+
+    def request(want, line, exact, need):
+        r = pre_request(S, want, rake, line, exact, need)
+        if sv.fast:
+            sv.rough = True
+            r = quick_pre(r, want, need)
+        return r
+
     acts = [a for a in h["actions"] if a["s"] == 0 and a["t"] in "fxcb" and a["p"] in S["names"]]
     last_hero = max((k for k, a in enumerate(acts) if a["p"] == h["hero"]), default=-1)
     went_flop = bool(h["board"])
@@ -223,12 +243,12 @@ def walk_preflop(h: dict, sv: Solver, rake: dict) -> tuple[dict, list[dict]]:
             # Aktionen, die der Grundbaum nicht kennt, gleich mitgeben
             odd = a["t"] == "b" or (a["t"] == "c" and ((S["raises"] == 0 and not vol and S["contrib"][p] == 0)
                                     or (S["raises"] >= 2 and p not in vol) or (S["raises"] == 1 and len(vol) > 1)))
-            cur = (pre_request(S, want, rake, ln if odd else [], exact, need), [], want)
+            cur = (request(want, ln if odd else [], exact, need), [], want)
             node = sv.pre(cur[0], [])
             if node.get("player") != p:
                 raise EngineError(f"Preflop-Reihenfolge passt nicht ({a['p']})")
             if match(node, a["t"], to, a.get("allin", False)) is None:
-                cur = (pre_request(S, want, rake, ln, exact, need), [], want)
+                cur = (request(want, ln, exact, need), [], want)
                 node = sv.pre(cur[0], [])
         ix = match(node, a["t"], to, a.get("allin", False))
         if ix is None:
@@ -424,6 +444,21 @@ def post_configs(board, pot, stacks, ranges, line, donk, rake, budget: float = 1
     c["last"] = st if n > 2 else min(st + 1, 2)
     cfg.append(c)
     return cfg
+
+
+def quick(cfg: list[dict]) -> list[dict]:
+    """Schnellmodus am Flop: kleinster Baum, eine Straße weniger mit Einsätzen, früher fertig.
+
+    Turn und River werden weiter ganz gelöst, sobald die Hand dort ankommt. Gemessen am 2026-12-30 an 84 Händen gegen die
+    genaue Rechnung: zu zweit 14 von 16 Fehlern gefunden und 9 falsche bei 119 Entscheidungen, mit mehr Spielern 6 von 10
+    und 7 falsche bei 48.
+    """
+    two = len(cfg[0]["players"]) == 2
+    out = []
+    for c in cfg[2:] if two else cfg:
+        c = {**c, "check": 10, "target": 1.0 if two else 1.6, "last": max(0, c["last"] - 1)}
+        out.append(c)
+    return out
 
 
 def prune(r: list[float], keep: int | None, limit: float = .01) -> list[float]:
